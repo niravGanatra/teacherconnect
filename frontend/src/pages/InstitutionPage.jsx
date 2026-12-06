@@ -24,6 +24,7 @@ import {
     CheckCircleIcon,
     IdentificationIcon,
     SparklesIcon,
+    LockClosedIcon,
 } from '@heroicons/react/24/outline';
 
 const SOCIAL_PLATFORMS = {
@@ -288,9 +289,6 @@ function OverviewTab({ institution }) {
         if (levels.length) {
             parts.push(`Academic offerings include ${levels.join(', ')}.`);
         }
-        if (institution.poc_name) {
-            parts.push(`The institution is led by ${institution.poc_name}.`);
-        }
         return parts.join(' ');
     })();
 
@@ -452,20 +450,44 @@ function OverviewTab({ institution }) {
                     </div>
                 </div>
 
-                {/* Leadership & Registration */}
-                {(institution.poc_name || institution.registration_number || founded) && (
+                {/* Leadership (Admins & Page Owners only) & Registration */}
+                {((institution.poc_name || institution.poc_email || institution.poc_phone) || institution.registration_number || founded) && (
                     <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs space-y-3">
                         <h2 className="text-sm font-semibold text-slate-900">School Details</h2>
 
-                        {institution.poc_name && (
-                            <div className="flex items-start gap-2.5">
-                                <UserIcon className="w-4 h-4 text-slate-400 mt-0.5 flex-shrink-0" />
-                                <div>
-                                    <p className="text-[11px] text-slate-400">
+                        {(institution.poc_name || institution.poc_email || institution.poc_phone) && (
+                            <div className="rounded-xl bg-slate-50/90 border border-slate-200/80 p-3 space-y-2">
+                                <div className="flex items-center justify-between gap-2">
+                                    <span className="text-[11px] font-medium text-slate-500">
                                         {institution.poc_designation || 'Principal / Head of School'}
-                                    </p>
-                                    <p className="text-xs font-medium text-slate-800">{institution.poc_name}</p>
+                                    </span>
+                                    <span className="inline-flex items-center gap-1 text-[10px] font-medium text-amber-700 bg-amber-50 border border-amber-200/80 px-1.5 py-0.5 rounded-md">
+                                        <LockClosedIcon className="w-3 h-3" />
+                                        Admins &amp; Owners
+                                    </span>
                                 </div>
+                                {institution.poc_name && (
+                                    <div className="flex items-center gap-2">
+                                        <UserIcon className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
+                                        <p className="text-xs font-medium text-slate-800">{institution.poc_name}</p>
+                                    </div>
+                                )}
+                                {institution.poc_email && (
+                                    <div className="flex items-center gap-2">
+                                        <EnvelopeIcon className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
+                                        <a href={`mailto:${institution.poc_email}`} className="text-xs text-violet-700 hover:underline break-all">
+                                            {institution.poc_email}
+                                        </a>
+                                    </div>
+                                )}
+                                {institution.poc_phone && (
+                                    <div className="flex items-center gap-2">
+                                        <PhoneIcon className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
+                                        <a href={`tel:${institution.poc_phone}`} className="text-xs text-slate-700 hover:text-violet-700">
+                                            {institution.poc_phone}
+                                        </a>
+                                    </div>
+                                )}
                             </div>
                         )}
 

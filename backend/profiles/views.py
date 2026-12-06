@@ -167,7 +167,7 @@ class InstitutionProfileDetailView(generics.RetrieveAPIView):
     """
     serializer_class = InstitutionProfilePublicSerializer
     permission_classes = [IsAuthenticated]
-    queryset = InstitutionProfile.objects.all()
+    queryset = InstitutionProfile.objects.select_related('user').prefetch_related('campuses__institution')
     lookup_field = 'pk'
 
 
@@ -183,7 +183,8 @@ class InstitutionListView(generics.ListAPIView):
         from django.db.models import Q
         # For autocomplete (?q=), search all institutions; for browse listing, show verified only
         q = self.request.query_params.get('q')
-        queryset = InstitutionProfile.objects.all() if q else InstitutionProfile.objects.filter(is_verified=True)
+        base_qs = InstitutionProfile.objects.select_related('user').prefetch_related('campuses__institution')
+        queryset = base_qs if q else base_qs.filter(is_verified=True)
 
         # Name search (for autocomplete)
         if q:

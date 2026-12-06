@@ -11,7 +11,6 @@ import {
     ChevronLeftIcon,
     ChevronRightIcon,
     XMarkIcon,
-    UserIcon,
     SparklesIcon,
     ArrowUpRightIcon,
     FunnelIcon,
@@ -139,19 +138,13 @@ function InstitutionCard({ institution }) {
                         </p>
                     ) : (
                         <div className="space-y-1 text-xs text-slate-500">
-                            {institution.poc_name && (
-                                <p className="flex items-center gap-1.5 truncate">
-                                    <UserIcon className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
-                                    <span className="truncate">{institution.poc_name}</span>
-                                </p>
-                            )}
                             {domain && (
                                 <p className="flex items-center gap-1.5 text-slate-500 truncate">
                                     <GlobeAltIcon className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
                                     <span className="truncate">{domain}</span>
                                 </p>
                             )}
-                            {!institution.poc_name && !domain && institution.registration_number && (
+                            {!domain && institution.registration_number && (
                                 <p className="text-slate-400">
                                     Affiliation No. {institution.registration_number}
                                 </p>

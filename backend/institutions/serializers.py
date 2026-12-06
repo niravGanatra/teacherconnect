@@ -10,6 +10,44 @@ from .models import (
 
 User = get_user_model()
 
+PRINCIPAL_INSTITUTION_FIELDS = ('poc_name', 'poc_designation', 'poc_email', 'poc_phone')
+PRINCIPAL_CAMPUS_FIELDS = ('head_name', 'head_designation')
+
+
+def is_platform_admin(user):
+    """Return True if user is a platform admin (staff, superuser, or SUPER_ADMIN/ADMIN)."""
+    if not user or not getattr(user, 'is_authenticated', False):
+        return False
+    return bool(
+        getattr(user, 'is_staff', False)
+        or getattr(user, 'is_superuser', False)
+        or getattr(user, 'user_type', None) in ('SUPER_ADMIN', 'ADMIN')
+    )
+
+
+class PrincipalVisibilityMixin:
+    """
+    Restrict principal / head-of-school personal fields to platform admins
+    and owners/admins of the institution page.
+    """
+
+    def _can_view_principal_details(self, institution):
+        request = self.context.get('request')
+        user = getattr(request, 'user', None)
+        if not user or not getattr(user, 'is_authenticated', False):
+            return False
+        if is_platform_admin(user):
+            return True
+        if institution is None:
+            return False
+        if institution.created_by_id == user.id:
+            return True
+        if not hasattr(self, '_administered_institution_ids'):
+            self._administered_institution_ids = set(
+                user.administered_institutions.values_list('id', flat=True)
+            )
+        return institution.id in self._administered_institution_ids
+
 
 class InstitutionAdminSerializer(serializers.ModelSerializer):
     """Minimal user info for admin list"""
@@ -18,15 +56,22 @@ class InstitutionAdminSerializer(serializers.ModelSerializer):
         fields = ['id', 'username', 'email']
 
 
-class CampusSerializer(serializers.ModelSerializer):
+class CampusSerializer(PrincipalVisibilityMixin, serializers.ModelSerializer):
     """Serializer for Campus details"""
     class Meta:
         model = Campus
         fields = [
             'id', 'name', 'code', 'campus_type', 'status',
             'city', 'state', 'country', 'pincode',
-            'email', 'phone', 'head_name'
+            'email', 'phone', 'head_name', 'head_designation'
         ]
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        if not self._can_view_principal_details(instance.institution):
+            for field in PRINCIPAL_CAMPUS_FIELDS:
+                data.pop(field, None)
+        return data
 
 
 class CourseSerializer(serializers.ModelSerializer):
@@ -53,7 +98,7 @@ class InstitutionStatsSerializer(serializers.ModelSerializer):
         ]
 
 
-class InstitutionListSerializer(serializers.ModelSerializer):
+class InstitutionListSerializer(PrincipalVisibilityMixin, serializers.ModelSerializer):
     """Serializer for listing institutions (lightweight for 30k+ directory)"""
     follower_count = serializers.SerializerMethodField()
     alumni_count = serializers.SerializerMethodField()
@@ -97,8 +142,15 @@ class InstitutionListSerializer(serializers.ModelSerializer):
             return obj.followers.filter(id=request.user.id).exists()
         return False
 
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        if not self._can_view_principal_details(instance):
+            for field in PRINCIPAL_INSTITUTION_FIELDS:
+                data.pop(field, None)
+        return data
 
-class InstitutionDetailSerializer(serializers.ModelSerializer):
+
+class InstitutionDetailSerializer(PrincipalVisibilityMixin, serializers.ModelSerializer):
     """Full serializer for institution details"""
     follower_count = serializers.IntegerField(read_only=True)
     alumni_count = serializers.IntegerField(read_only=True)
@@ -126,7 +178,7 @@ class InstitutionDetailSerializer(serializers.ModelSerializer):
             'logo', 'cover_image', 'tagline', 'description', 'vision_mission',
             'website', 'establishment_year', 'founded_year',
             'address', 'city', 'state', 'country', 'pincode', 'google_maps_link',
-            'official_email', 'official_phone', 'poc_name', 'poc_designation',
+            'official_email', 'official_phone', 'poc_name', 'poc_designation', 'poc_email', 'poc_phone',
             'social_links', 'boards_affiliations', 'levels_offered', 'facilities',
             'profile_completion_percentage', 'data_source',
             'status', 'verified_domain',
@@ -186,6 +238,13 @@ class InstitutionDetailSerializer(serializers.ModelSerializer):
         if request and request.user.is_authenticated:
             return obj.admins.filter(id=request.user.id).exists()
         return False
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        if not self._can_view_principal_details(instance):
+            for field in PRINCIPAL_INSTITUTION_FIELDS:
+                data.pop(field, None)
+        return data
 
 
 class InstitutionCreateSerializer(serializers.ModelSerializer):

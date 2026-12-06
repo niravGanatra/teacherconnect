@@ -356,7 +356,7 @@ class CampusViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated, IsInstitutionAdminOrReadOnly]
     
     def get_queryset(self):
-        queryset = Campus.objects.all()
+        queryset = Campus.objects.select_related('institution').all()
         
         # Filter by institution
         institution_slug = self.request.query_params.get('institution')

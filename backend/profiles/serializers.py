@@ -289,11 +289,36 @@ class TeacherProfilePublicSerializer(serializers.ModelSerializer):
         return Connection.connection_count(obj.user)
 
 
+def _can_view_institution_profile_principal(request, institution_profile):
+    """Allow principal/head details only for platform admins or the institution profile owner."""
+    user = getattr(request, 'user', None)
+    if not user or not getattr(user, 'is_authenticated', False):
+        return False
+    if (
+        getattr(user, 'is_staff', False)
+        or getattr(user, 'is_superuser', False)
+        or getattr(user, 'user_type', None) in ('SUPER_ADMIN', 'ADMIN')
+    ):
+        return True
+    return institution_profile is not None and institution_profile.user_id == user.id
+
+
 class InstitutionCampusSerializer(serializers.ModelSerializer):
     class Meta:
         model = InstitutionCampus
         fields = '__all__'
         read_only_fields = ['id', 'institution', 'created_at', 'updated_at']
+
+
+class InstitutionCampusPublicSerializer(InstitutionCampusSerializer):
+    """Public campus serializer — strips principal/head fields unless viewer is admin or page owner."""
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        if not _can_view_institution_profile_principal(self.context.get('request'), instance.institution):
+            data.pop('campus_head_name', None)
+            data.pop('campus_head_designation', None)
+        return data
 
 
 class InstitutionCourseSerializer(serializers.ModelSerializer):
@@ -317,7 +342,7 @@ class InstitutionProfileSerializer(serializers.ModelSerializer):
 
 class InstitutionProfilePublicSerializer(serializers.ModelSerializer):
     """Public serializer for InstitutionProfile."""
-    campuses = InstitutionCampusSerializer(many=True, read_only=True)
+    campuses = InstitutionCampusPublicSerializer(many=True, read_only=True)
     
     class Meta:
         model = InstitutionProfile
@@ -328,6 +353,13 @@ class InstitutionProfilePublicSerializer(serializers.ModelSerializer):
             'fee_range', 'scholarships_offered', 'corporate_training', 'franchise_opportunity', 'advertisement_interest',
             'collaboration_interests', 'category_tags', 'data_source'
         ]
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        if _can_view_institution_profile_principal(self.context.get('request'), instance):
+            data['poc_name'] = instance.poc_name
+            data['poc_designation'] = instance.poc_designation
+        return data
 
 
 class ExperienceSerializer(serializers.ModelSerializer):
