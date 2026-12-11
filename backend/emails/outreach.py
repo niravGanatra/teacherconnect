@@ -7,6 +7,7 @@ Completely isolated from transactional Resend emails (acadworld.com).
 import logging
 import smtplib
 import ssl
+from email import policy
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from email.utils import formatdate, make_msgid
@@ -92,8 +93,12 @@ def send_via_titan_smtp(msg: MIMEMultipart, from_addr: str, to_email: str) -> st
             'TITAN_SMTP_USER and TITAN_SMTP_PASSWORD must be set in backend/.env to send via Titan SMTP.'
         )
 
-    raw_bytes = msg.as_bytes()
-    ssl_ctx = ssl.create_default_context()
+    raw_bytes = msg.as_bytes(policy=policy.SMTP)
+    try:
+        import certifi
+        ssl_ctx = ssl.create_default_context(cafile=certifi.where())
+    except ImportError:
+        ssl_ctx = ssl.create_default_context()
 
     if use_ssl or port == 465:
         with smtplib.SMTP_SSL(host, port, timeout=30, context=ssl_ctx) as server:
@@ -131,7 +136,7 @@ def send_via_amazon_ses(msg: MIMEMultipart, from_addr: str, to_email: str) -> st
     send_kwargs = {
         'Source': from_addr,
         'Destinations': [to_email],
-        'RawMessage': {'Data': msg.as_bytes()},
+        'RawMessage': {'Data': msg.as_bytes(policy=policy.SMTP)},
     }
     if config_set:
         send_kwargs['ConfigurationSetName'] = config_set
