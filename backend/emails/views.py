@@ -59,7 +59,7 @@ class SchoolClaimView(APIView):
 
     def _resolve(self, token: str):
         try:
-            institution_id, email = verify_claim_token(token)
+            institution_id, email, slug = verify_claim_token(token)
         except SignatureExpired:
             return None, None, Response(
                 {'error': 'This claim link has expired. Reply to our email and we will send a fresh link.'},
@@ -72,6 +72,8 @@ class SchoolClaimView(APIView):
             )
 
         institution = Institution.objects.filter(id=institution_id).first()
+        if not institution and slug:
+            institution = Institution.objects.filter(slug=slug).first()
         if not institution:
             return None, None, Response(
                 {'error': 'School profile not found.'},

@@ -32,25 +32,28 @@ def _signing_key():
     return getattr(settings, 'CLAIM_SIGNING_KEY', '') or None
 
 
-def generate_claim_token(institution_id, email: str) -> str:
-    """Sign (institution_id, normalized_email) into a clean URL-safe token."""
+def generate_claim_token(institution_id, email: str, slug: str = '') -> str:
+    """Sign (institution_id, optional slug, normalized_email) into a clean URL-safe token."""
+    payload = {'iid': str(institution_id), 'e': email.strip().lower()}
+    if slug:
+        payload['s'] = slug
     return signing.dumps(
-        {'iid': str(institution_id), 'e': email.strip().lower()},
+        payload,
         key=_signing_key(),
         salt=CLAIM_SALT,
-        compress=True,
+        compress=False,
     )
 
 
-def verify_claim_token(token: str, max_age: int = CLAIM_MAX_AGE_SECONDS) -> tuple[str, str]:
+def verify_claim_token(token: str, max_age: int = CLAIM_MAX_AGE_SECONDS) -> tuple[str, str, str]:
     """
-    Validate a claim token and return (institution_id, email).
+    Validate a claim token and return (institution_id, email, slug).
     Raises BadSignature or SignatureExpired on invalid/expired tokens.
     """
     data = signing.loads(token, key=_signing_key(), salt=CLAIM_SALT, max_age=max_age)
     if not isinstance(data, dict) or not data.get('iid') or not data.get('e'):
         raise BadSignature('Malformed claim token payload')
-    return str(data['iid']), str(data['e']).strip().lower()
+    return str(data['iid']), str(data['e']).strip().lower(), str(data.get('s') or '')
 
 
 def generate_unsubscribe_token(email: str) -> str:
@@ -59,7 +62,7 @@ def generate_unsubscribe_token(email: str) -> str:
         {'e': email.strip().lower()},
         key=_signing_key(),
         salt=UNSUB_SALT,
-        compress=True,
+        compress=False,
     )
 
 
@@ -103,7 +106,7 @@ def build_school_claim_context(institution, recipient_email: str) -> dict:
     poc_name = _clean_poc_name(institution.poc_name)
     salutation = f'Dear {poc_name},' if poc_name else 'Dear School Leadership Team,'
 
-    claim_token = generate_claim_token(institution.id, recipient_email)
+    claim_token = generate_claim_token(institution.id, recipient_email, slug=institution.slug)
     unsub_token = generate_unsubscribe_token(recipient_email)
 
     claim_url = f'{site_url}/claim/{quote(claim_token, safe=":-_")}'
