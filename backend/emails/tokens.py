@@ -23,10 +23,20 @@ BOARD_DISPLAY_LABELS = {
 }
 
 
+def _signing_key():
+    """
+    Use dedicated CLAIM_SIGNING_KEY if configured so outreach commands run
+    from another environment can still produce tokens valid on production;
+    otherwise default to Django's SECRET_KEY.
+    """
+    return getattr(settings, 'CLAIM_SIGNING_KEY', '') or None
+
+
 def generate_claim_token(institution_id, email: str) -> str:
     """Sign (institution_id, normalized_email) into a clean URL-safe token."""
     return signing.dumps(
         {'iid': str(institution_id), 'e': email.strip().lower()},
+        key=_signing_key(),
         salt=CLAIM_SALT,
         compress=True,
     )
@@ -37,7 +47,7 @@ def verify_claim_token(token: str, max_age: int = CLAIM_MAX_AGE_SECONDS) -> tupl
     Validate a claim token and return (institution_id, email).
     Raises BadSignature or SignatureExpired on invalid/expired tokens.
     """
-    data = signing.loads(token, salt=CLAIM_SALT, max_age=max_age)
+    data = signing.loads(token, key=_signing_key(), salt=CLAIM_SALT, max_age=max_age)
     if not isinstance(data, dict) or not data.get('iid') or not data.get('e'):
         raise BadSignature('Malformed claim token payload')
     return str(data['iid']), str(data['e']).strip().lower()
@@ -47,6 +57,7 @@ def generate_unsubscribe_token(email: str) -> str:
     """Sign a normalized email address into a clean URL-safe unsubscribe token."""
     return signing.dumps(
         {'e': email.strip().lower()},
+        key=_signing_key(),
         salt=UNSUB_SALT,
         compress=True,
     )
@@ -54,7 +65,7 @@ def generate_unsubscribe_token(email: str) -> str:
 
 def verify_unsubscribe_token(token: str, max_age: int = UNSUB_MAX_AGE_SECONDS) -> str:
     """Validate an unsubscribe token and return the normalized email."""
-    data = signing.loads(token, salt=UNSUB_SALT, max_age=max_age)
+    data = signing.loads(token, key=_signing_key(), salt=UNSUB_SALT, max_age=max_age)
     if not isinstance(data, dict) or not data.get('e'):
         raise BadSignature('Malformed unsubscribe token payload')
     return str(data['e']).strip().lower()
@@ -133,6 +144,8 @@ def build_school_claim_context(institution, recipient_email: str) -> dict:
 
     display_host = site_url.replace('https://', '').replace('http://', '')
     display_url = f'{display_host}/institution/{institution.slug}'
+    # Zero-width space breaks Gmail auto-linking of domain names on dark backgrounds
+    safe_display_url = display_url.replace('.', '.\u200b')
 
     return {
         'platform_name': platform_name,
@@ -141,6 +154,7 @@ def build_school_claim_context(institution, recipient_email: str) -> dict:
         'school_name': school_name,
         'school_initials': _school_initials(school_name),
         'display_url': display_url,
+        'safe_display_url': safe_display_url,
         'school_url': f'{site_url}/institution/{institution.slug}',
         'location_line': location_line,
         'board_label': board_label,

@@ -264,6 +264,7 @@ OUTREACH_FROM_EMAIL = os.getenv('OUTREACH_FROM_EMAIL', 'AcadWorld Team <info@joi
 OUTREACH_REPLY_TO = os.getenv('OUTREACH_REPLY_TO', 'info@joinacadworld.com')
 OUTREACH_FRONTEND_URL = os.getenv('OUTREACH_FRONTEND_URL', 'https://acadworld.com')
 OUTREACH_API_URL = os.getenv('OUTREACH_API_URL', OUTREACH_FRONTEND_URL)
+CLAIM_SIGNING_KEY = os.getenv('CLAIM_SIGNING_KEY', '')
 
 # GoDaddy Professional Email (Titan) SMTP — used for small Day 1 warm-up batches
 TITAN_SMTP_HOST = os.getenv('TITAN_SMTP_HOST', 'smtpout.secureserver.net')
