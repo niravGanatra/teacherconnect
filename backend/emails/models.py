@@ -1,5 +1,5 @@
 """
-Email outreach, suppression, verification, and campaign tracking models.
+Email outreach, suppression, verification, campaign tracking, and analytics models.
 """
 import uuid
 from django.db import models
@@ -107,7 +107,7 @@ class OutreachCampaign(models.Model):
 
 class OutreachSendLog(models.Model):
     """
-    Audit log of every outreach email attempted per campaign.
+    Audit & funnel log of every outreach email attempted per campaign.
     The unique constraint on (campaign, recipient_email) prevents accidental
     duplicate sends to the same address across daily batches.
     """
@@ -127,6 +127,11 @@ class OutreachSendLog(models.Model):
         ('CLAIMED', 'Claimed'),
     ]
 
+    DOMAIN_TYPE_CHOICES = [
+        ('custom_domain', 'Custom School Domain'),
+        ('free_webmail', 'Free Webmail (Gmail/Yahoo/etc.)'),
+    ]
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     campaign = models.ForeignKey(
         OutreachCampaign,
@@ -141,12 +146,28 @@ class OutreachSendLog(models.Model):
         related_name='outreach_logs',
     )
     recipient_email = models.EmailField(db_index=True)
+    board = models.CharField(max_length=50, blank=True, db_index=True)
+    email_domain_type = models.CharField(
+        max_length=20,
+        choices=DOMAIN_TYPE_CHOICES,
+        blank=True,
+        db_index=True,
+    )
     provider = models.CharField(max_length=20, choices=PROVIDER_CHOICES, default='ses')
     message_id = models.CharField(max_length=255, blank=True, db_index=True)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='SENT', db_index=True)
     error_message = models.TextField(blank=True)
+
+    # Funnel & deliverability timestamps
     sent_at = models.DateTimeField(auto_now_add=True, db_index=True)
-    claimed_at = models.DateTimeField(null=True, blank=True)
+    delivered_at = models.DateTimeField(null=True, blank=True)
+    first_clicked_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    last_clicked_at = models.DateTimeField(null=True, blank=True)
+    click_count = models.PositiveIntegerField(default=0)
+    claimed_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    unsubscribed_at = models.DateTimeField(null=True, blank=True)
+    bounced_at = models.DateTimeField(null=True, blank=True)
+    complained_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         db_table = 'outreach_send_logs'
@@ -164,3 +185,61 @@ class OutreachSendLog(models.Model):
 
     def __str__(self):
         return f'{self.campaign.name} -> {self.recipient_email} ({self.status})'
+
+
+class OutreachEvent(models.Model):
+    """
+    Time-series activity log for outreach events (sent, delivered, claim page clicked,
+    school claimed, unsubscribed, bounced, complained).
+    """
+
+    EVENT_TYPES = [
+        ('SENT', 'Email Sent'),
+        ('DELIVERED', 'Email Delivered'),
+        ('CLICKED_CLAIM', 'Claim Link Clicked'),
+        ('CLAIMED', 'School Claimed'),
+        ('UNSUBSCRIBED', 'Unsubscribed'),
+        ('BOUNCED', 'Bounced'),
+        ('COMPLAINED', 'Spam Complaint'),
+        ('FAILED', 'Send Failed'),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    campaign = models.ForeignKey(
+        OutreachCampaign,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='events',
+    )
+    send_log = models.ForeignKey(
+        OutreachSendLog,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='events',
+    )
+    institution = models.ForeignKey(
+        'institutions.Institution',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='outreach_events',
+    )
+    recipient_email = models.EmailField(db_index=True)
+    event_type = models.CharField(max_length=20, choices=EVENT_TYPES, db_index=True)
+    metadata = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        db_table = 'outreach_events'
+        ordering = ['-created_at']
+        verbose_name = 'Outreach Event'
+        verbose_name_plural = 'Outreach Events'
+
+    def save(self, *args, **kwargs):
+        self.recipient_email = (self.recipient_email or '').strip().lower()
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f'{self.event_type} | {self.recipient_email}'

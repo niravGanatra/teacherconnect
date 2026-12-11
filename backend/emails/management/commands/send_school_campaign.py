@@ -34,12 +34,14 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
+from django.db.models import Count, Q
 from django.utils import timezone
 
 from emails.models import (
     EmailSuppression,
     EmailVerificationStatus,
     OutreachCampaign,
+    OutreachEvent,
     OutreachSendLog,
 )
 from emails.outreach import (
@@ -135,31 +137,59 @@ class Command(BaseCommand):
     def _print_stats(self, campaign: OutreachCampaign):
         since_24h = timezone.now() - timedelta(hours=24)
         logs = campaign.logs.all()
-        total = logs.exclude(status='FAILED').count()
-        sent_24h = logs.filter(sent_at__gte=since_24h).exclude(status='FAILED').count()
-        bounced = logs.filter(status='BOUNCED').count()
-        complained = logs.filter(status='COMPLAINED').count()
-        unsubscribed = logs.filter(status='UNSUBSCRIBED').count()
-        claimed = logs.filter(status='CLAIMED').count()
+        sent_qs = logs.exclude(status='FAILED')
+        total = sent_qs.count()
+        sent_24h = sent_qs.filter(sent_at__gte=since_24h).count()
+        delivered = sent_qs.filter(delivered_at__isnull=False).count()
+        clicked = sent_qs.filter(first_clicked_at__isnull=False).count()
+        claimed = sent_qs.filter(status='CLAIMED').count()
+        unsubscribed = sent_qs.filter(status='UNSUBSCRIBED').count()
+        bounced = sent_qs.filter(status='BOUNCED').count()
+        complained = sent_qs.filter(status='COMPLAINED').count()
         failed = logs.filter(status='FAILED').count()
 
         verified_valid = EmailVerificationStatus.objects.filter(status='VALID').count()
         suppressed = EmailSuppression.objects.count()
 
+        ctr_pct = (clicked / total * 100) if total else 0.0
+        claim_pct = (claimed / total * 100) if total else 0.0
+        click_to_claim = (claimed / clicked * 100) if clicked else 0.0
         bounce_pct = (bounced / total * 100) if total else 0.0
         complaint_pct = (complained / total * 100) if total else 0.0
+        unsub_pct = (unsubscribed / total * 100) if total else 0.0
 
-        self.stdout.write(self.style.MIGRATE_HEADING(f'=== Campaign Stats: {campaign.name} ==='))
-        self.stdout.write(f'Status          : {"PAUSED (" + campaign.pause_reason + ")" if campaign.is_paused else "ACTIVE"}')
-        self.stdout.write(f'From            : {campaign.from_email}')
-        self.stdout.write(f'Sent (last 24h) : {sent_24h}')
-        self.stdout.write(f'Total sent      : {total}  (failed: {failed})')
-        self.stdout.write(f'Claimed         : {claimed}')
-        self.stdout.write(f'Unsubscribed    : {unsubscribed}')
-        self.stdout.write(f'Bounced         : {bounced} ({bounce_pct:.2f}% | limit: 3.00%)')
-        self.stdout.write(f'Complained      : {complained} ({complaint_pct:.3f}% | limit: 0.080%)')
-        self.stdout.write(f'Verified VALID  : {verified_valid} addresses imported')
-        self.stdout.write(f'Suppressed      : {suppressed} addresses globally blocked')
+        self.stdout.write(self.style.MIGRATE_HEADING(f'=== Campaign Metrics: {campaign.name} ==='))
+        self.stdout.write(f'Status             : {"PAUSED (" + campaign.pause_reason + ")" if campaign.is_paused else "ACTIVE"}')
+        self.stdout.write(f'From               : {campaign.from_email}')
+        self.stdout.write(f'Sent (last 24h)    : {sent_24h}')
+        self.stdout.write(f'Total sent         : {total}  (failed: {failed}, SES delivered: {delivered})')
+        self.stdout.write(f'Clicked claim page : {clicked}  (CTR: {ctr_pct:.1f}%)')
+        self.stdout.write(f'Claimed school     : {claimed}  (overall: {claim_pct:.2f}% | click->claim: {click_to_claim:.1f}%)')
+        self.stdout.write(f'Hot drop-offs      : {max(0, clicked - claimed)}  (clicked claim link, not yet submitted)')
+        self.stdout.write(f'Unsubscribed       : {unsubscribed}  ({unsub_pct:.2f}%)')
+        self.stdout.write(f'Bounced            : {bounced}  ({bounce_pct:.2f}% | pause limit: 3.00%)')
+        self.stdout.write(f'Complained         : {complained}  ({complaint_pct:.3f}% | pause limit: 0.080%)')
+        self.stdout.write(f'List hygiene       : {verified_valid} VALID verified | {suppressed} globally suppressed')
+
+        by_board = (
+            sent_qs.values('board')
+            .annotate(
+                sent=Count('id'),
+                clicked=Count('id', filter=Q(first_clicked_at__isnull=False)),
+                claimed=Count('id', filter=Q(status='CLAIMED')),
+                bounced=Count('id', filter=Q(status='BOUNCED')),
+            )
+            .order_by('-sent')
+        )
+        if by_board:
+            self.stdout.write(self.style.MIGRATE_HEADING('\n--- Breakdown by Board ---'))
+            self.stdout.write(f'{"Board":<10} {"Sent":>6} {"Clicked":>8} {"CTR":>7} {"Claimed":>8} {"Bounced":>8}')
+            for row in by_board:
+                b = row['board'] or 'OTHER'
+                s = row['sent']
+                c = row['clicked']
+                ctr = (c / s * 100) if s else 0.0
+                self.stdout.write(f'{b:<10} {s:>6} {c:>8} {ctr:>6.1f}% {row["claimed"]:>8} {row["bounced"]:>8}')
 
     def _dispatch(self, provider: str, msg, from_addr: str, to_email: str) -> str:
         if provider == 'titan':
@@ -324,27 +354,48 @@ class Command(BaseCommand):
                     unsubscribe_mailto=campaign.reply_to,
                 )
 
+                domain_type = 'free_webmail' if email.split('@')[-1] in FREE_EMAIL_DOMAINS else 'custom_domain'
                 try:
                     msg_id = self._dispatch(provider, msg, campaign.reply_to, email)
-                    OutreachSendLog.objects.create(
+                    log_obj = OutreachSendLog.objects.create(
                         campaign=campaign,
                         institution=inst,
                         recipient_email=email,
+                        board=inst.sub_type or '',
+                        email_domain_type=domain_type,
                         provider=provider,
                         message_id=msg_id,
                         status='SENT',
+                    )
+                    OutreachEvent.objects.create(
+                        campaign=campaign,
+                        send_log=log_obj,
+                        institution=inst,
+                        recipient_email=email,
+                        event_type='SENT',
+                        metadata={'provider': provider, 'board': inst.sub_type or ''},
                     )
                     sent_count += 1
                     self.stdout.write(f'[{idx}/{len(candidates)}] SENT -> {email} ({ctx["school_name"]})')
                 except Exception as exc:
                     failed_count += 1
-                    OutreachSendLog.objects.create(
+                    log_obj = OutreachSendLog.objects.create(
                         campaign=campaign,
                         institution=inst,
                         recipient_email=email,
+                        board=inst.sub_type or '',
+                        email_domain_type=domain_type,
                         provider=provider,
                         status='FAILED',
                         error_message=str(exc)[:500],
+                    )
+                    OutreachEvent.objects.create(
+                        campaign=campaign,
+                        send_log=log_obj,
+                        institution=inst,
+                        recipient_email=email,
+                        event_type='FAILED',
+                        metadata={'provider': provider, 'error': str(exc)[:200]},
                     )
                     self.stderr.write(self.style.ERROR(f'[{idx}/{len(candidates)}] FAILED -> {email}: {exc}'))
 

@@ -15,6 +15,7 @@ from emails.models import (
     EmailSuppression,
     EmailVerificationStatus,
     OutreachCampaign,
+    OutreachEvent,
     OutreachSendLog,
 )
 from emails.outreach import render_school_claim_email
@@ -194,3 +195,70 @@ class OutreachCampaignFlowTests(TestCase):
                 '--limit', '10',
                 '--dry-run',
             )
+
+    def test_click_tracking_delivery_event_and_admin_metrics_api(self):
+        log = OutreachSendLog.objects.create(
+            campaign=self.campaign,
+            institution=self.school,
+            recipient_email=self.school.official_email,
+            board='IB',
+            email_domain_type='custom_domain',
+            provider='ses',
+            message_id='ses-delivery-1',
+            status='SENT',
+        )
+
+        # Simulate SES Delivery webhook
+        delivery_sns = {
+            'Type': 'Notification',
+            'Message': json.dumps({
+                'eventType': 'Delivery',
+                'mail': {'messageId': 'ses-delivery-1'},
+                'delivery': {
+                    'recipients': [self.school.official_email],
+                    'smtpResponse': '250 OK',
+                },
+            }),
+        }
+        res_del = self.client.post(
+            '/api/emails/ses-webhook/',
+            data=json.dumps(delivery_sns),
+            content_type='application/json',
+        )
+        self.assertEqual(res_del.status_code, 200)
+        log.refresh_from_db()
+        self.assertIsNotNone(log.delivered_at)
+
+        # Simulate principal clicking the claim link twice without submitting yet (hot lead!)
+        token = generate_claim_token(self.school.id, self.school.official_email, slug=self.school.slug)
+        self.assertEqual(self.client.get(f'/api/emails/claim/{token}/').status_code, 200)
+        self.assertEqual(self.client.get(f'/api/emails/claim/{token}/').status_code, 200)
+
+        log.refresh_from_db()
+        self.assertIsNotNone(log.first_clicked_at)
+        self.assertEqual(log.click_count, 2)
+        self.assertEqual(OutreachEvent.objects.filter(event_type='CLICKED_CLAIM').count(), 2)
+
+        # Unauthenticated cannot access admin metrics
+        self.assertEqual(self.client.get('/api/emails/admin/metrics/').status_code, 401)
+
+        # Super Admin can fetch full funnel, hot leads, and board breakdown
+        admin_user = User.objects.create_superuser(
+            username='superadmin_test',
+            email='superadmin@acadworld.com',
+            password='AdminPassword#2026',
+            user_type='SUPER_ADMIN',
+        )
+        self.client.force_authenticate(user=admin_user)
+        res_metrics = self.client.get('/api/emails/admin/metrics/')
+        self.assertEqual(res_metrics.status_code, 200)
+        data = res_metrics.data
+        self.assertEqual(data['funnel']['total_sent'], 1)
+        self.assertEqual(data['funnel']['delivered'], 1)
+        self.assertEqual(data['funnel']['clicked'], 1)
+        self.assertEqual(data['funnel']['hot_dropoff_count'], 1)
+        self.assertEqual(len(data['hot_leads']), 1)
+        self.assertEqual(data['hot_leads'][0]['click_count'], 2)
+        self.assertEqual(data['by_board'][0]['key'], 'IB')
+        self.assertEqual(data['by_domain_type'][0]['key'], 'custom_domain')
+        self.assertGreaterEqual(len(data['recent_events']), 3)

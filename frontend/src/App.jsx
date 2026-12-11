@@ -51,6 +51,7 @@ import FDPManagement from './pages/admin/FDPManagement';
 import AdminCertificates from './pages/admin/Certificates';
 import ActivityReport from './pages/admin/ActivityReport';
 import PlatformSettings from './pages/admin/PlatformSettings';
+import OutreachMetrics from './pages/admin/OutreachMetrics';
 
 // Shared Pages
 import JobBoard from './pages/jobs/JobBoard';
@@ -686,6 +687,15 @@ function AppRoutes() {
         element={
           <ProtectedRoute allowedTypes={[ROLES.ADMIN]}>
             <ActivityReport />
+          </ProtectedRoute>
+        }
+      />
+
+      <Route
+        path="/admin/outreach"
+        element={
+          <ProtectedRoute allowedTypes={[ROLES.ADMIN]}>
+            <OutreachMetrics />
           </ProtectedRoute>
         }
       />

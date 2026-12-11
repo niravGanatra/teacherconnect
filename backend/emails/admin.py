@@ -3,6 +3,7 @@ from .models import (
     EmailSuppression,
     EmailVerificationStatus,
     OutreachCampaign,
+    OutreachEvent,
     OutreachSendLog,
 )
 
@@ -32,7 +33,36 @@ class OutreachCampaignAdmin(admin.ModelAdmin):
 
 @admin.register(OutreachSendLog)
 class OutreachSendLogAdmin(admin.ModelAdmin):
-    list_display = ('campaign', 'recipient_email', 'institution', 'provider', 'status', 'sent_at', 'claimed_at')
-    list_filter = ('campaign', 'provider', 'status')
+    list_display = (
+        'campaign',
+        'recipient_email',
+        'institution',
+        'board',
+        'email_domain_type',
+        'provider',
+        'status',
+        'click_count',
+        'sent_at',
+        'first_clicked_at',
+        'claimed_at',
+    )
+    list_filter = ('campaign', 'board', 'email_domain_type', 'provider', 'status')
     search_fields = ('recipient_email', 'message_id', 'institution__name')
-    readonly_fields = ('sent_at', 'claimed_at')
+    readonly_fields = (
+        'sent_at',
+        'delivered_at',
+        'first_clicked_at',
+        'last_clicked_at',
+        'claimed_at',
+        'unsubscribed_at',
+        'bounced_at',
+        'complained_at',
+    )
+
+
+@admin.register(OutreachEvent)
+class OutreachEventAdmin(admin.ModelAdmin):
+    list_display = ('event_type', 'recipient_email', 'institution', 'campaign', 'created_at')
+    list_filter = ('event_type', 'campaign')
+    search_fields = ('recipient_email', 'institution__name')
+    readonly_fields = ('created_at',)

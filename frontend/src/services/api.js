@@ -698,12 +698,14 @@ export const paymentsAPI = {
     verifyPayment: (data) => api.post('/payment/verify/', data),
 };
 
-// Outreach Claim & Unsubscribe API (Public, signed tokens)
+// Outreach Claim & Unsubscribe API (Public, signed tokens + Admin metrics)
 export const outreachAPI = {
     getClaimInfo: (token) => api.get(`/emails/claim/${encodeURIComponent(token)}/`),
     submitClaim: (token, data) => api.post(`/emails/claim/${encodeURIComponent(token)}/`, data),
     getUnsubscribeInfo: (params) => api.get('/emails/unsubscribe/', { params }),
     submitUnsubscribe: (data) => api.post('/emails/unsubscribe/', data),
+    getAdminMetrics: (campaign = '') =>
+        api.get('/emails/admin/metrics/', { params: campaign ? { campaign } : {} }),
 };
 
 export default api;

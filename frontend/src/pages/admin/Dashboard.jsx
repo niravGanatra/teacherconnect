@@ -15,6 +15,7 @@ import {
     CheckBadgeIcon,
     ClockIcon,
     ChartBarIcon,
+    EnvelopeIcon,
 } from '@heroicons/react/24/outline';
 
 export default function AdminDashboard() {
@@ -190,7 +191,7 @@ export default function AdminDashboard() {
                 {/* Quick Actions */}
                 <div className="card p-6">
                     <h2 className="text-lg font-semibold text-slate-800 mb-4">Quick Actions</h2>
-                    <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                    <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
                         <Link to="/admin/users" className="btn btn-secondary">
                             <UsersIcon className="w-5 h-5" />
                             Manage Users
@@ -206,6 +207,10 @@ export default function AdminDashboard() {
                         <Link to="/admin/content" className="btn btn-secondary">
                             <DocumentTextIcon className="w-5 h-5" />
                             Review Content
+                        </Link>
+                        <Link to="/admin/outreach" className="btn btn-secondary">
+                            <EnvelopeIcon className="w-5 h-5" />
+                            Outreach Metrics
                         </Link>
                     </div>
                 </div>

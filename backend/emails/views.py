@@ -1,33 +1,44 @@
 """
 Public API views for school page claiming, 1-click unsubscribe (RFC 8058),
-and Amazon SES SNS bounce/complaint webhooks.
+Amazon SES SNS webhooks (delivery/bounce/complaint), and Super Admin
+outreach campaign analytics.
 """
 import json
 import logging
 import re
+from datetime import timedelta
 
 from django.contrib.auth import authenticate, get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.signing import BadSignature, SignatureExpired
 from django.db import transaction
+from django.db.models import Count, F, Q
+from django.db.models.functions import TruncDate
 from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_exempt
 
 from rest_framework import status
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from accounts.models import UserType
+from accounts.permissions import IsAdminUser
 from accounts.serializers import UserSerializer
 from accounts.views import set_auth_cookies
 from institutions.models import Institution
 from profiles.models import InstitutionProfile
 
-from .models import EmailSuppression, OutreachCampaign, OutreachSendLog
+from .models import (
+    EmailSuppression,
+    EmailVerificationStatus,
+    OutreachCampaign,
+    OutreachEvent,
+    OutreachSendLog,
+)
 from .outreach import check_campaign_health
 from .tokens import (
     BOARD_DISPLAY_LABELS,
@@ -49,9 +60,13 @@ def _unique_username_from_email(email: str) -> str:
     return candidate
 
 
+def _pct(num: int, denom: int, digits: int = 2) -> float:
+    return round((num / denom) * 100.0, digits) if denom else 0.0
+
+
 class SchoolClaimView(APIView):
     """
-    GET  /api/emails/claim/<token>/  -> Preview school details & claim eligibility
+    GET  /api/emails/claim/<token>/  -> Preview school details & record first-party click metric
     POST /api/emails/claim/<token>/  -> Claim admin ownership & sign in
     """
 
@@ -86,6 +101,33 @@ class SchoolClaimView(APIView):
         institution, email, err = self._resolve(token)
         if err:
             return err
+
+        # Record first-party click metric (zero spam-filter penalty)
+        now = timezone.now()
+        matching_logs = OutreachSendLog.objects.filter(
+            institution=institution,
+            recipient_email__iexact=email,
+        ).order_by('-sent_at')
+        latest_log = matching_logs.first()
+        if latest_log:
+            update_kwargs = {
+                'last_clicked_at': now,
+                'click_count': F('click_count') + 1,
+            }
+            if latest_log.first_clicked_at is None:
+                update_kwargs['first_clicked_at'] = now
+            OutreachSendLog.objects.filter(pk=latest_log.pk).update(**update_kwargs)
+
+        OutreachEvent.objects.create(
+            campaign=latest_log.campaign if latest_log else None,
+            send_log=latest_log,
+            institution=institution,
+            recipient_email=email,
+            event_type='CLICKED_CLAIM',
+            metadata={
+                'user_agent': (request.META.get('HTTP_USER_AGENT') or '')[:200],
+            },
+        )
 
         existing_user = User.objects.filter(email__iexact=email).first()
         already_claimed = institution.admins.exists()
@@ -149,7 +191,6 @@ class SchoolClaimView(APIView):
                 user.is_verified = True
                 user.save(update_fields=['is_verified'])
         else:
-            # Validate password strength for new school admin account
             try:
                 validate_password(password)
             except DjangoValidationError as exc:
@@ -175,10 +216,9 @@ class SchoolClaimView(APIView):
                 first_name=first_name,
                 last_name=last_name,
                 user_type=UserType.INSTITUTION,
-                is_verified=True,  # Verified via signed link delivered to official directory email
+                is_verified=True,
             )
 
-        # Ensure InstitutionProfile exists for the dashboard
         InstitutionProfile.objects.get_or_create(
             user=user,
             defaults={
@@ -188,10 +228,9 @@ class SchoolClaimView(APIView):
             },
         )
 
-        # Grant admin ownership & mark verified
         institution.admins.add(user)
         update_fields = []
-        if institution.status != 'VERIFIED' and institution.status != 'PREMIUM':
+        if institution.status not in ('VERIFIED', 'PREMIUM'):
             institution.status = 'VERIFIED'
             update_fields.append('status')
         if full_name and not institution.poc_name:
@@ -203,13 +242,23 @@ class SchoolClaimView(APIView):
         if update_fields:
             institution.save(update_fields=update_fields)
 
-        # Mark outreach send logs as CLAIMED
-        OutreachSendLog.objects.filter(
+        now = timezone.now()
+        logs_qs = OutreachSendLog.objects.filter(
             institution=institution,
             recipient_email__iexact=email,
-        ).update(status='CLAIMED', claimed_at=timezone.now())
+        )
+        latest_log = logs_qs.order_by('-sent_at').first()
+        logs_qs.update(status='CLAIMED', claimed_at=now)
 
-        # Issue JWT tokens so the admin lands directly in their dashboard
+        OutreachEvent.objects.create(
+            campaign=latest_log.campaign if latest_log else None,
+            send_log=latest_log,
+            institution=institution,
+            recipient_email=email,
+            event_type='CLAIMED',
+            metadata={'designation': designation[:100]},
+        )
+
         refresh = RefreshToken.for_user(user)
         access = refresh.access_token
 
@@ -276,6 +325,7 @@ class UnsubscribeView(APIView):
 
         is_one_click = 'List-Unsubscribe' in request.data or 'One-Click' in str(request.body)
         source = 'rfc8058_one_click' if is_one_click else (mode or 'web_unsubscribe')
+        now = timezone.now()
 
         EmailSuppression.objects.update_or_create(
             email=email,
@@ -285,10 +335,18 @@ class UnsubscribeView(APIView):
                 'details': 'Opted out via unsubscribe endpoint',
             },
         )
-        OutreachSendLog.objects.filter(
+        logs_qs = OutreachSendLog.objects.filter(recipient_email=email)
+        latest_log = logs_qs.order_by('-sent_at').first()
+        logs_qs.filter(status='SENT').update(status='UNSUBSCRIBED', unsubscribed_at=now)
+
+        OutreachEvent.objects.create(
+            campaign=latest_log.campaign if latest_log else None,
+            send_log=latest_log,
+            institution=latest_log.institution if latest_log else None,
             recipient_email=email,
-            status='SENT',
-        ).update(status='UNSUBSCRIBED')
+            event_type='UNSUBSCRIBED',
+            metadata={'source': source},
+        )
 
         logger.info('Email unsubscribed | email="%s" source="%s"', email, source)
         return Response({
@@ -302,8 +360,8 @@ class UnsubscribeView(APIView):
 class SesSnsWebhookView(APIView):
     """
     POST /api/emails/ses-webhook/
-    Receives Amazon SNS notifications from Amazon SES (Bounces & Complaints),
-    adds offending addresses to EmailSuppression, updates OutreachSendLog,
+    Receives Amazon SNS notifications from Amazon SES (Deliveries, Bounces & Complaints),
+    updates OutreachSendLog + OutreachEvent, suppresses bounced/complained addresses,
     and triggers the campaign auto-pause circuit breaker if needed.
     """
 
@@ -334,10 +392,35 @@ class SesSnsWebhookView(APIView):
         event_type = (event.get('eventType') or event.get('notificationType') or '').lower()
         mail_meta = event.get('mail') or {}
         message_id = mail_meta.get('messageId', '')
+        now = timezone.now()
 
         affected_campaigns = set()
 
-        if event_type == 'bounce':
+        if event_type == 'delivery':
+            delivery = event.get('delivery') or {}
+            for raw_addr in delivery.get('recipients') or []:
+                addr = (raw_addr or '').strip().lower()
+                if not addr:
+                    continue
+                logs = OutreachSendLog.objects.filter(recipient_email=addr)
+                if message_id:
+                    exact = logs.filter(message_id=message_id)
+                    if exact.exists():
+                        logs = exact
+                for log in logs:
+                    if log.delivered_at is None:
+                        log.delivered_at = now
+                        log.save(update_fields=['delivered_at'])
+                    OutreachEvent.objects.create(
+                        campaign=log.campaign,
+                        send_log=log,
+                        institution=log.institution,
+                        recipient_email=addr,
+                        event_type='DELIVERED',
+                        metadata={'smtp_response': (delivery.get('smtpResponse') or '')[:200]},
+                    )
+
+        elif event_type == 'bounce':
             bounce = event.get('bounce') or {}
             bounce_type = (bounce.get('bounceType') or '').lower()
             reason = 'BOUNCE_HARD' if bounce_type == 'permanent' else 'BOUNCE_SOFT'
@@ -345,13 +428,14 @@ class SesSnsWebhookView(APIView):
                 addr = (rec.get('emailAddress') or '').strip().lower()
                 if not addr:
                     continue
+                diag = (rec.get('diagnosticCode') or bounce_type)[:500]
                 if reason == 'BOUNCE_HARD':
                     EmailSuppression.objects.update_or_create(
                         email=addr,
                         defaults={
                             'reason': reason,
                             'source': 'ses_sns',
-                            'details': (rec.get('diagnosticCode') or bounce_type)[:500],
+                            'details': diag,
                         },
                     )
                 logs = OutreachSendLog.objects.filter(recipient_email=addr)
@@ -361,13 +445,22 @@ class SesSnsWebhookView(APIView):
                         logs = exact
                 for log in logs:
                     log.status = 'BOUNCED'
-                    log.error_message = (rec.get('diagnosticCode') or bounce_type)[:500]
-                    log.save(update_fields=['status', 'error_message'])
+                    log.bounced_at = now
+                    log.error_message = diag
+                    log.save(update_fields=['status', 'bounced_at', 'error_message'])
                     affected_campaigns.add(log.campaign_id)
+                    OutreachEvent.objects.create(
+                        campaign=log.campaign,
+                        send_log=log,
+                        institution=log.institution,
+                        recipient_email=addr,
+                        event_type='BOUNCED',
+                        metadata={'bounce_type': bounce_type, 'diagnostic': diag[:200]},
+                    )
 
         elif event_type == 'complaint':
             complaint = event.get('complaint') or {}
-            feedback = complaint.get('complaintFeedbackType') or 'complaint'
+            feedback = (complaint.get('complaintFeedbackType') or 'complaint')[:500]
             for rec in complaint.get('complainedRecipients') or []:
                 addr = (rec.get('emailAddress') or '').strip().lower()
                 if not addr:
@@ -377,7 +470,7 @@ class SesSnsWebhookView(APIView):
                     defaults={
                         'reason': 'COMPLAINT',
                         'source': 'ses_sns',
-                        'details': feedback[:500],
+                        'details': feedback,
                     },
                 )
                 logs = OutreachSendLog.objects.filter(recipient_email=addr)
@@ -387,14 +480,238 @@ class SesSnsWebhookView(APIView):
                         logs = exact
                 for log in logs:
                     log.status = 'COMPLAINED'
-                    log.error_message = feedback[:500]
-                    log.save(update_fields=['status', 'error_message'])
+                    log.complained_at = now
+                    log.error_message = feedback
+                    log.save(update_fields=['status', 'complained_at', 'error_message'])
                     affected_campaigns.add(log.campaign_id)
+                    OutreachEvent.objects.create(
+                        campaign=log.campaign,
+                        send_log=log,
+                        institution=log.institution,
+                        recipient_email=addr,
+                        event_type='COMPLAINED',
+                        metadata={'feedback_type': feedback[:200]},
+                    )
 
-        # Evaluate circuit breaker for any impacted campaign
         for campaign in OutreachCampaign.objects.filter(id__in=affected_campaigns):
             healthy, reason = check_campaign_health(campaign)
             if not healthy:
                 logger.error('Outreach campaign paused by circuit breaker | campaign=%s reason=%s', campaign.name, reason)
 
         return Response({'status': 'processed', 'event_type': event_type})
+
+
+class OutreachMetricsView(APIView):
+    """
+    GET /api/emails/admin/metrics/?campaign=<name>
+    Super Admin analytics dashboard API for outreach campaigns:
+      - Full funnel (Sent -> Delivered -> Clicked -> Claimed) + conversion rates
+      - Deliverability health (bounce/complaint/unsubscribe rates + thresholds)
+      - Breakdown by Board (IB, IGCSE, ICSE, CBSE), Domain Type, and Provider
+      - Hot leads (schools that clicked their claim link but haven't claimed yet)
+      - 14-day daily trend & recent activity feed
+    """
+
+    permission_classes = [IsAuthenticated, IsAdminUser]
+
+    def get(self, request):
+        campaign_name = (request.query_params.get('campaign') or '').strip()
+        campaigns = list(OutreachCampaign.objects.order_by('-created_at'))
+
+        selected = None
+        if campaign_name:
+            selected = next((c for c in campaigns if c.name == campaign_name), None)
+        elif campaigns:
+            selected = campaigns[0]
+
+        logs_qs = OutreachSendLog.objects.all()
+        events_qs = OutreachEvent.objects.select_related('institution', 'campaign')
+        if selected:
+            logs_qs = logs_qs.filter(campaign=selected)
+            events_qs = events_qs.filter(Q(campaign=selected) | Q(campaign__isnull=True))
+
+        now = timezone.now()
+        since_24h = now - timedelta(hours=24)
+        since_7d = now - timedelta(days=7)
+        since_14d = now - timedelta(days=14)
+
+        sent_qs = logs_qs.exclude(status='FAILED')
+        total_sent = sent_qs.count()
+        failed_count = logs_qs.filter(status='FAILED').count()
+        sent_24h = sent_qs.filter(sent_at__gte=since_24h).count()
+        sent_7d = sent_qs.filter(sent_at__gte=since_7d).count()
+
+        delivered_count = sent_qs.filter(delivered_at__isnull=False).count()
+        clicked_count = sent_qs.filter(first_clicked_at__isnull=False).count()
+        claimed_count = sent_qs.filter(status='CLAIMED').count()
+        unsubscribed_count = sent_qs.filter(status='UNSUBSCRIBED').count()
+        bounced_count = sent_qs.filter(status='BOUNCED').count()
+        complained_count = sent_qs.filter(status='COMPLAINED').count()
+
+        bounce_rate = _pct(bounced_count, total_sent, 2)
+        complaint_rate = _pct(complained_count, total_sent, 3)
+
+        if selected and selected.is_paused:
+            health_status = 'PAUSED'
+        elif bounce_rate >= 3.0 or complaint_rate >= 0.08:
+            health_status = 'CRITICAL'
+        elif bounce_rate >= 2.0 or complaint_rate >= 0.05:
+            health_status = 'WARNING'
+        else:
+            health_status = 'HEALTHY'
+
+        # Breakdown helper
+        def _group_breakdown(field_name: str):
+            rows = (
+                sent_qs.values(field_name)
+                .annotate(
+                    sent=Count('id'),
+                    clicked=Count('id', filter=Q(first_clicked_at__isnull=False)),
+                    claimed=Count('id', filter=Q(status='CLAIMED')),
+                    bounced=Count('id', filter=Q(status='BOUNCED')),
+                    unsubscribed=Count('id', filter=Q(status='UNSUBSCRIBED')),
+                )
+                .order_by('-sent')
+            )
+            result = []
+            for r in rows:
+                s = r['sent']
+                result.append({
+                    'key': r[field_name] or 'UNKNOWN',
+                    'sent': s,
+                    'clicked': r['clicked'],
+                    'ctr_pct': _pct(r['clicked'], s, 1),
+                    'claimed': r['claimed'],
+                    'claim_pct': _pct(r['claimed'], s, 1),
+                    'bounced': r['bounced'],
+                    'bounce_pct': _pct(r['bounced'], s, 2),
+                    'unsubscribed': r['unsubscribed'],
+                })
+            return result
+
+        # Hot leads: clicked the claim link, not yet claimed or unsubscribed
+        hot_leads_qs = (
+            sent_qs.filter(first_clicked_at__isnull=False)
+            .exclude(status__in=['CLAIMED', 'UNSUBSCRIBED'])
+            .select_related('institution')
+            .order_by('-last_clicked_at')[:25]
+        )
+        hot_leads = [
+            {
+                'email': log.recipient_email,
+                'school_name': (log.institution.brand_name or log.institution.name) if log.institution else '',
+                'slug': log.institution.slug if log.institution else '',
+                'board': log.board or (log.institution.sub_type if log.institution else ''),
+                'city': log.institution.city if log.institution else '',
+                'state': log.institution.state if log.institution else '',
+                'click_count': log.click_count,
+                'first_clicked_at': log.first_clicked_at,
+                'last_clicked_at': log.last_clicked_at,
+                'sent_at': log.sent_at,
+            }
+            for log in hot_leads_qs
+        ]
+
+        # 14-day daily trend
+        daily_rows = (
+            sent_qs.filter(sent_at__gte=since_14d)
+            .annotate(day=TruncDate('sent_at'))
+            .values('day')
+            .annotate(
+                sent=Count('id'),
+                clicked=Count('id', filter=Q(first_clicked_at__isnull=False)),
+                claimed=Count('id', filter=Q(status='CLAIMED')),
+                bounced=Count('id', filter=Q(status='BOUNCED')),
+            )
+            .order_by('day')
+        )
+        daily_trend = [
+            {
+                'date': r['day'].isoformat() if r['day'] else '',
+                'sent': r['sent'],
+                'clicked': r['clicked'],
+                'claimed': r['claimed'],
+                'bounced': r['bounced'],
+            }
+            for r in daily_rows
+        ]
+
+        # Verification & Suppression pool summary
+        verification_counts = dict(
+            EmailVerificationStatus.objects.values_list('status').annotate(c=Count('id'))
+        )
+        suppression_counts = dict(
+            EmailSuppression.objects.values_list('reason').annotate(c=Count('id'))
+        )
+
+        # Recent activity feed (includes test clicks so admin can verify live tracking immediately)
+        recent_events = [
+            {
+                'id': str(ev.id),
+                'event_type': ev.event_type,
+                'recipient_email': ev.recipient_email,
+                'school_name': (ev.institution.brand_name or ev.institution.name) if ev.institution else '',
+                'board': ev.institution.sub_type if ev.institution else '',
+                'campaign': ev.campaign.name if ev.campaign else 'test',
+                'metadata': ev.metadata,
+                'created_at': ev.created_at,
+            }
+            for ev in events_qs[:30]
+        ]
+
+        return Response({
+            'campaigns': [
+                {
+                    'name': c.name,
+                    'from_email': c.from_email,
+                    'is_paused': c.is_paused,
+                    'pause_reason': c.pause_reason,
+                }
+                for c in campaigns
+            ],
+            'selected_campaign': selected.name if selected else None,
+            'health': {
+                'status': health_status,
+                'is_paused': selected.is_paused if selected else False,
+                'pause_reason': selected.pause_reason if selected else '',
+                'bounce_rate_pct': bounce_rate,
+                'bounce_limit_pct': 3.0,
+                'complaint_rate_pct': complaint_rate,
+                'complaint_limit_pct': 0.08,
+            },
+            'funnel': {
+                'total_sent': total_sent,
+                'sent_24h': sent_24h,
+                'sent_7d': sent_7d,
+                'failed': failed_count,
+                'delivered': delivered_count,
+                'delivery_rate_pct': _pct(delivered_count, total_sent, 1),
+                'clicked': clicked_count,
+                'ctr_pct': _pct(clicked_count, total_sent, 1),
+                'claimed': claimed_count,
+                'claim_rate_pct': _pct(claimed_count, total_sent, 2),
+                'click_to_claim_pct': _pct(claimed_count, clicked_count, 1),
+                'hot_dropoff_count': max(0, clicked_count - claimed_count),
+                'unsubscribed': unsubscribed_count,
+                'unsubscribe_rate_pct': _pct(unsubscribed_count, total_sent, 2),
+                'bounced': bounced_count,
+                'complained': complained_count,
+            },
+            'by_board': _group_breakdown('board'),
+            'by_domain_type': _group_breakdown('email_domain_type'),
+            'by_provider': _group_breakdown('provider'),
+            'hot_leads': hot_leads,
+            'daily_trend': daily_trend,
+            'list_hygiene': {
+                'verified_valid': verification_counts.get('VALID', 0),
+                'verified_invalid': verification_counts.get('INVALID', 0),
+                'verified_catch_all': verification_counts.get('CATCH_ALL', 0),
+                'verified_disposable': verification_counts.get('DISPOSABLE', 0),
+                'total_suppressed': EmailSuppression.objects.count(),
+                'suppression_by_reason': suppression_counts,
+                'remaining_unclaimed_schools': Institution.objects.filter(admins__isnull=True)
+                .exclude(official_email='')
+                .count(),
+            },
+            'recent_events': recent_events,
+        })
