@@ -257,6 +257,27 @@ DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL', 'AcadWorld <info@acadworld.
 # Set to True to send emails even in DEBUG mode
 SEND_EMAILS_IN_DEBUG = os.getenv('SEND_EMAILS_IN_DEBUG', 'False').lower() in ('true', '1', 'yes')
 
+# ============================================================
+# Outreach Email Configuration (Isolated on joinacadworld.com)
+# ============================================================
+OUTREACH_FROM_EMAIL = os.getenv('OUTREACH_FROM_EMAIL', 'AcadWorld Team <info@joinacadworld.com>')
+OUTREACH_REPLY_TO = os.getenv('OUTREACH_REPLY_TO', 'info@joinacadworld.com')
+OUTREACH_FRONTEND_URL = os.getenv('OUTREACH_FRONTEND_URL', 'https://acadworld.com')
+OUTREACH_API_URL = os.getenv('OUTREACH_API_URL', OUTREACH_FRONTEND_URL)
+
+# GoDaddy Professional Email (Titan) SMTP — used for small Day 1 warm-up batches
+TITAN_SMTP_HOST = os.getenv('TITAN_SMTP_HOST', 'smtpout.secureserver.net')
+TITAN_SMTP_PORT = int(os.getenv('TITAN_SMTP_PORT', '465'))
+TITAN_SMTP_USE_SSL = os.getenv('TITAN_SMTP_USE_SSL', 'True').lower() in ('true', '1', 'yes')
+TITAN_SMTP_USER = os.getenv('TITAN_SMTP_USER', 'info@joinacadworld.com')
+TITAN_SMTP_PASSWORD = os.getenv('TITAN_SMTP_PASSWORD', '')
+
+# Amazon SES (ap-south-1 Mumbai) — used for scaled phased daily batches
+AWS_SES_REGION = os.getenv('AWS_SES_REGION', 'ap-south-1')
+AWS_SES_ACCESS_KEY_ID = os.getenv('AWS_SES_ACCESS_KEY_ID', '')
+AWS_SES_SECRET_ACCESS_KEY = os.getenv('AWS_SES_SECRET_ACCESS_KEY', '')
+AWS_SES_CONFIGURATION_SET = os.getenv('AWS_SES_CONFIGURATION_SET', 'acadworld-outreach')
+
 # Email address that receives Super Admin platform notifications
 SUPER_ADMIN_EMAIL = os.getenv('SUPER_ADMIN_EMAIL', '')
 

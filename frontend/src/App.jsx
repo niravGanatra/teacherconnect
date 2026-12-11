@@ -12,6 +12,8 @@ import Register from './pages/auth/Register';
 import CheckEmail from './pages/auth/CheckEmail';
 import VerifyEmail from './pages/auth/VerifyEmail';
 import AuthCallback from './pages/auth/AuthCallback';
+import ClaimSchoolPage from './pages/public/ClaimSchoolPage';
+import UnsubscribePage from './pages/public/UnsubscribePage';
 import TermsOfService from './pages/legal/TermsOfService';
 import PrivacyPolicy from './pages/legal/PrivacyPolicy';
 import SupportPage from './pages/support/SupportPage';
@@ -206,9 +208,11 @@ function AppRoutes() {
           </ProtectedRoute>
         }
       />
-      {/* Email verification routes — always public */}
+      {/* Email verification & outreach claim/unsubscribe routes — always public */}
       <Route path="/check-email" element={<CheckEmail />} />
       <Route path="/verify-email/:token" element={<VerifyEmail />} />
+      <Route path="/claim/:token" element={<ClaimSchoolPage />} />
+      <Route path="/unsubscribe" element={<UnsubscribePage />} />
       {/* Google OAuth callback — always public */}
       <Route path="/auth/callback" element={<AuthCallback />} />
       <Route path="/terms-of-service" element={<TermsOfService />} />

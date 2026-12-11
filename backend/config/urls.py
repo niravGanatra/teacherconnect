@@ -35,6 +35,9 @@ urlpatterns = [
 
     # Social (follow system + activity feed)
     path('api/social/', include('social.urls')),
+
+    # Outreach claim, 1-click unsubscribe & SES SNS webhook
+    path('api/emails/', include('emails.urls')),
 ]
 
 

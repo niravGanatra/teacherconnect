@@ -1,0 +1,26 @@
+{{ salutation }}
+
+Educators across India use {{ platform_name }} to discover leading schools, explore teaching opportunities, and connect with academic communities.
+
+We have created a directory profile for {{ school_name }}{% if location_line %} ({{ location_line }}){% endif %} — and we'd love to hand over official admin control to your team.
+
+Claim & verify your school page (takes 30 seconds):
+{{ claim_url }}
+
+What you unlock for free as a verified school:
+- Hire Vetted Educators: Post teaching roles & reach verified IB, IGCSE, ICSE & CBSE teachers.
+- Verified Blue Badge: Control your logo, campus photos, programs & official links.
+- Faculty & FDPs: Connect with alumni educators & enroll staff in certified FDPs.
+
+Privacy Built In: Personal details of Principals and Heads of School are never shown publicly on {{ platform_name }}.
+
+Want someone from your HR or Admissions team to manage the page instead? Simply forward this email to them or reply directly and we'll set it up for you.
+
+Warm regards,
+{{ platform_name }} Team
+Connecting India's Educators & Schools
+
+---
+You received this message because {{ school_name }} is listed in India's recognized school directory on {{ platform_name }} ({{ site_url }}).
+Request Update / Removal: {{ support_url }}
+Unsubscribe: {{ unsubscribe_url }}

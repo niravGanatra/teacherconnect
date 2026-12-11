@@ -1,0 +1,38 @@
+from django.contrib import admin
+from .models import (
+    EmailSuppression,
+    EmailVerificationStatus,
+    OutreachCampaign,
+    OutreachSendLog,
+)
+
+
+@admin.register(EmailSuppression)
+class EmailSuppressionAdmin(admin.ModelAdmin):
+    list_display = ('email', 'reason', 'source', 'created_at')
+    list_filter = ('reason', 'source')
+    search_fields = ('email', 'details')
+    readonly_fields = ('created_at',)
+
+
+@admin.register(EmailVerificationStatus)
+class EmailVerificationStatusAdmin(admin.ModelAdmin):
+    list_display = ('email', 'status', 'provider', 'checked_at')
+    list_filter = ('status', 'provider')
+    search_fields = ('email',)
+    readonly_fields = ('checked_at',)
+
+
+@admin.register(OutreachCampaign)
+class OutreachCampaignAdmin(admin.ModelAdmin):
+    list_display = ('name', 'from_email', 'is_paused', 'pause_reason', 'updated_at')
+    list_filter = ('is_paused',)
+    search_fields = ('name', 'from_email')
+
+
+@admin.register(OutreachSendLog)
+class OutreachSendLogAdmin(admin.ModelAdmin):
+    list_display = ('campaign', 'recipient_email', 'institution', 'provider', 'status', 'sent_at', 'claimed_at')
+    list_filter = ('campaign', 'provider', 'status')
+    search_fields = ('recipient_email', 'message_id', 'institution__name')
+    readonly_fields = ('sent_at', 'claimed_at')
