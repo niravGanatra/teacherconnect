@@ -411,7 +411,11 @@ export const adminAPI = {
     restoreUser: (id) => api.post(`/admin/users/${id}/restore/`),
     verifyUser: (id) => api.post(`/admin/users/${id}/verify/`),
     unverifyUser: (id) => api.delete(`/admin/users/${id}/verify/`),
-    toggleUserActive: (id) => api.post(`/admin/users/${id}/toggle-active/`),
+    toggleUserActive: (id, isActive) =>
+        api.post(
+            `/admin/users/${id}/toggle-active/`,
+            typeof isActive === 'boolean' ? { is_active: isActive } : {}
+        ),
 
     // Job management
     getAllJobs: (params = {}) => api.get('/admin/jobs/', { params }),

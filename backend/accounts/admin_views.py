@@ -208,14 +208,19 @@ class AdminUserVerifyView(APIView):
 class AdminUserToggleActiveView(APIView):
     """
     Activate or deactivate a user.
+    Accepts an optional explicit boolean `is_active` in the request body;
+    otherwise toggles the current `is_active` state.
     """
     permission_classes = [IsAuthenticated, IsAdminUser]
 
     def post(self, request, pk):
         try:
             user = User.objects.get(pk=pk)
-            user.is_active = not user.is_active
-            user.save()
+            if 'is_active' in request.data and isinstance(request.data['is_active'], bool):
+                user.is_active = request.data['is_active']
+            else:
+                user.is_active = not user.is_active
+            user.save(update_fields=['is_active', 'updated_at'])
             status_text = 'activated' if user.is_active else 'deactivated'
             return Response({'message': f'User {user.email} {status_text}.', 'is_active': user.is_active})
         except User.DoesNotExist:

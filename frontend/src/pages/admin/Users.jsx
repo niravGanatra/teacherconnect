@@ -72,13 +72,15 @@ export default function AdminUsers() {
         }
     };
 
-    const handleToggleActive = async (userId) => {
+    const handleToggleActive = async (userId, targetActive) => {
         setActionLoading(userId);
         try {
-            const response = await adminAPI.toggleUserActive(userId);
-            setUsers(users.map(u =>
-                u.id === userId ? { ...u, is_active: response.data.is_active } : u
-            ));
+            const response = await adminAPI.toggleUserActive(userId, targetActive);
+            setUsers((prev) =>
+                prev.map((u) =>
+                    u.id === userId ? { ...u, is_active: response.data.is_active } : u
+                )
+            );
         } catch (err) {
             console.error('Failed to toggle user status:', err);
         } finally {
@@ -259,7 +261,7 @@ export default function AdminUsers() {
                                                         </button>
                                                     )}
                                                     <button
-                                                        onClick={() => handleToggleActive(user.id)}
+                                                        onClick={() => handleToggleActive(user.id, !user.is_active)}
                                                         disabled={actionLoading === user.id}
                                                         className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${user.is_active
                                                             ? 'bg-red-50 text-red-600 hover:bg-red-100'
