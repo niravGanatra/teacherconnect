@@ -1,20 +1,20 @@
 {{ salutation }}
 
-Educators, academic leaders, and families across India use {{ platform_name }} to discover leading schools, explore academic programs, and connect with vibrant school communities.
+{{ school_name }}'s official page is live on {{ platform_name }} — currently unclaimed.
 
-We have created a directory profile for {{ school_name }}{% if location_line %} ({{ location_line }}){% endif %} — and we'd love to hand over official admin control to your team.
+Educators & families across India can now discover {{ school_name }}{% if location_line %} ({{ location_line }}){% endif %} on {{ platform_name }} (32,000+ recognized schools). Claim free admin control in 30 seconds to verify your profile, add your school logo, and keep your information accurate.
 
-Claim & verify your school page (takes 30 seconds):
+Claim & verify your school page:
 {{ claim_url }}
 
-What you unlock for free as a verified school:
-- Showcase Your Campus: Highlight your pedagogy, student achievements & academic programs across India.
-- Verified Blue Badge: Control your logo, campus photos, programs & official links.
+What you unlock for free after claiming:
+- Campus Showcase: Highlight your pedagogy, achievements & academic programs.
+- Verified Badge: Control your logo, campus photos, programs & official links.
 - Faculty & FDPs: Connect with alumni educators & enroll staff in certified FDPs.
 
-Privacy Built In: Personal details of Principals and Heads of School are never shown publicly on {{ platform_name }}.
+Privacy Built In: Personal contact details of Principals and Heads of School are never shown publicly on {{ platform_name }}.
 
-Want someone from your Communications, Admissions, or Academic team to manage the page instead? Simply forward this email to them or reply directly and we'll set it up for you.
+Prefer someone from your Communications, Admissions, or Academic team to manage the page? Forward this email to them or reply directly and we'll set it up.
 
 Warm regards,
 {{ platform_name }} Team
@@ -22,5 +22,5 @@ Connecting India's Educators & Schools
 
 ---
 You received this message because {{ school_name }} is listed in India's recognized school directory on {{ platform_name }} ({{ site_url }}).
-Request Update / Removal: {{ support_url }}
+Update / Remove Listing: {{ support_url }}
 Unsubscribe: {{ unsubscribe_url }}
