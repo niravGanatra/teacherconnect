@@ -1,0 +1,17 @@
+{{ salutation }}
+
+We recently listed {{ school_name }}{% if location_line %} ({{ location_line }}){% endif %} in {{ platform_name }}'s recognized school directory (32,000+ schools across India), and your school's page is currently unclaimed.
+
+You can review your listing and claim free official admin control here (takes 30 seconds):
+{{ claim_url }}
+
+Once verified, your team can upload your school logo, showcase campus highlights and academic programs, and keep your school's details accurate. Personal contact details of Principals are never shown publicly.
+
+If someone from your Communications, Admissions, or Academic team handles your school's online presence, please feel free to forward this note or reply directly and we'll set it up for them.
+
+Warm regards,
+{{ platform_name }} Team
+{{ site_url }}
+
+---
+Unsubscribe: {{ unsubscribe_url }}

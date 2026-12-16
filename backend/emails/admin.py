@@ -39,6 +39,7 @@ class OutreachSendLogAdmin(admin.ModelAdmin):
         'institution',
         'board',
         'email_domain_type',
+        'template_variant',
         'provider',
         'status',
         'click_count',
@@ -46,7 +47,7 @@ class OutreachSendLogAdmin(admin.ModelAdmin):
         'first_clicked_at',
         'claimed_at',
     )
-    list_filter = ('campaign', 'board', 'email_domain_type', 'provider', 'status')
+    list_filter = ('campaign', 'board', 'email_domain_type', 'template_variant', 'provider', 'status')
     search_fields = ('recipient_email', 'message_id', 'institution__name')
     readonly_fields = (
         'sent_at',

@@ -34,13 +34,21 @@ def build_mime_message(
     text_body: str,
     one_click_unsub_url: str,
     unsubscribe_mailto: str = '',
-) -> tuple[MIMEMultipart, str]:
+    plain_only: bool = False,
+):
     """
-    Build an RFC-compliant multipart/alternative email with RFC 8058
-    one-click List-Unsubscribe headers required by Gmail & Yahoo.
+    Build an RFC-compliant email with RFC 8058 one-click List-Unsubscribe headers.
+    When plain_only=True, builds a pure text/plain message (best Gmail Primary inbox placement).
     """
-    msg = MIMEMultipart('alternative')
     msg_id = make_msgid(domain='joinacadworld.com')
+
+    if plain_only or not html_body:
+        msg = MIMEText(text_body, 'plain', 'utf-8')
+    else:
+        msg = MIMEMultipart('alternative')
+        # Plain-text first, HTML second (RFC 2046)
+        msg.attach(MIMEText(text_body, 'plain', 'utf-8'))
+        msg.attach(MIMEText(html_body, 'html', 'utf-8'))
 
     msg['Subject'] = subject
     msg['From'] = from_email
@@ -60,14 +68,20 @@ def build_mime_message(
         if one_click_unsub_url:
             msg['List-Unsubscribe-Post'] = 'List-Unsubscribe=One-Click'
 
-    # Plain-text first, HTML second (RFC 2046)
-    msg.attach(MIMEText(text_body, 'plain', 'utf-8'))
-    msg.attach(MIMEText(html_body, 'html', 'utf-8'))
     return msg, msg_id
 
 
-def render_school_claim_email(context: dict, subject_template: str) -> tuple[str, str, str]:
-    """Render subject, plain-text body, and HTML body for a school claim email."""
+def render_school_claim_email(context: dict, subject_template: str, variant: str = 'html') -> tuple[str, str, str]:
+    """
+    Render (subject, text_body, html_body) for a school claim email.
+    variant='plain' renders a short Primary-inbox text/plain email (html_body='').
+    variant='html' renders the mobile-first HTML card + text fallback.
+    """
+    if variant == 'plain':
+        subject = f"{context['school_name']} on {context['platform_name']}"
+        text_body = render_to_string('emails/school_claim_plain.txt', context)
+        return subject, text_body, ''
+
     subject = subject_template.format(
         school_name=context['school_name'],
         platform_name=context['platform_name'],

@@ -706,6 +706,7 @@ export const paymentsAPI = {
 export const outreachAPI = {
     getClaimInfo: (token) => api.get(`/emails/claim/${encodeURIComponent(token)}/`),
     submitClaim: (token, data) => api.post(`/emails/claim/${encodeURIComponent(token)}/`, data),
+    requestAssist: (token, data) => api.post(`/emails/claim/${encodeURIComponent(token)}/assist/`, data),
     getUnsubscribeInfo: (params) => api.get('/emails/unsubscribe/', { params }),
     submitUnsubscribe: (data) => api.post('/emails/unsubscribe/', data),
     getAdminMetrics: (campaign = '') =>

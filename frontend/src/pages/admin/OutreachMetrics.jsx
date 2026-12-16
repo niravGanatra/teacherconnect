@@ -32,6 +32,7 @@ const EVENT_BADGE = {
     SENT: 'bg-slate-100 text-slate-700',
     DELIVERED: 'bg-blue-50 text-blue-700',
     CLICKED_CLAIM: 'bg-purple-100 text-purple-800',
+    ASSIST_REQUESTED: 'bg-indigo-100 text-indigo-800',
     CLAIMED: 'bg-emerald-100 text-emerald-800',
     UNSUBSCRIBED: 'bg-amber-100 text-amber-800',
     BOUNCED: 'bg-red-100 text-red-700',
@@ -300,6 +301,43 @@ export default function OutreachMetrics() {
                                 </p>
                             )}
                         </div>
+
+                        {/* A/B Template Performance (HTML Card vs Plain Text) */}
+                        {data?.by_variant?.length > 0 && (
+                            <div className="card p-6">
+                                <h2 className="text-base font-semibold text-slate-900 mb-3">
+                                    A/B Test Performance: HTML Card vs. Plain Text (Primary Inbox)
+                                </h2>
+                                <table className="min-w-full text-sm">
+                                    <thead>
+                                        <tr className="border-b border-slate-200 text-left text-xs font-semibold text-slate-500 uppercase">
+                                            <th className="py-2">Variant</th>
+                                            <th className="py-2 text-right">Sent</th>
+                                            <th className="py-2 text-right">Clicks (CTR)</th>
+                                            <th className="py-2 text-right">Claimed</th>
+                                            <th className="py-2 text-right">Bounce</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-100">
+                                        {data.by_variant.map((row) => (
+                                            <tr key={row.key}>
+                                                <td className="py-2 font-semibold text-slate-800">
+                                                    {row.key === 'plain' ? 'Plain Text (Primary)' : row.key === 'html' ? 'HTML Card' : row.key}
+                                                </td>
+                                                <td className="py-2 text-right">{row.sent}</td>
+                                                <td className="py-2 text-right text-purple-700 font-semibold">
+                                                    {row.clicked} ({row.ctr_pct}%)
+                                                </td>
+                                                <td className="py-2 text-right text-emerald-700 font-semibold">
+                                                    {row.claimed} ({row.claim_pct}%)
+                                                </td>
+                                                <td className="py-2 text-right text-slate-600">{row.bounce_pct}%</td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        )}
 
                         {/* Breakdowns: By Board & By Email Domain Type */}
                         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

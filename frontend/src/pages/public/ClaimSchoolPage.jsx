@@ -32,6 +32,14 @@ export default function ClaimSchoolPage() {
     const [formError, setFormError] = useState('');
     const [claimedSlug, setClaimedSlug] = useState('');
 
+    // Zero-friction assisted activation / delegation mode (no password needed)
+    const [mode, setMode] = useState('self'); // 'self' | 'assist'
+    const [coordName, setCoordName] = useState('');
+    const [coordEmail, setCoordEmail] = useState('');
+    const [coordPhone, setCoordPhone] = useState('');
+    const [assistSubmitting, setAssistSubmitting] = useState(false);
+    const [assistMessage, setAssistMessage] = useState('');
+
     useEffect(() => {
         if (token) {
             loadClaimInfo();
@@ -92,6 +100,27 @@ export default function ClaimSchoolPage() {
             );
         } finally {
             setSubmitting(false);
+        }
+    };
+
+    const handleAssistSubmit = async (e) => {
+        e.preventDefault();
+        setFormError('');
+        setAssistSubmitting(true);
+        try {
+            const res = await outreachAPI.requestAssist(token, {
+                coordinator_name: coordName.trim(),
+                coordinator_email: coordEmail.trim(),
+                coordinator_phone: coordPhone.trim(),
+            });
+            setAssistMessage(
+                res.data.message || 'Received! The AcadWorld Team will activate your school page shortly.'
+            );
+            setStatus('assist_done');
+        } catch (err) {
+            setFormError(err.response?.data?.error || 'Could not submit request. Please try again.');
+        } finally {
+            setAssistSubmitting(false);
         }
     };
 
@@ -180,6 +209,22 @@ export default function ClaimSchoolPage() {
                         </div>
                     )}
 
+                    {status === 'assist_done' && (
+                        <div className="p-10 text-center">
+                            <div className="inline-flex items-center justify-center w-16 h-16 bg-emerald-50 rounded-full mb-4">
+                                <CheckCircleIcon className="w-10 h-10 text-emerald-500" />
+                            </div>
+                            <h2 className="text-2xl font-bold text-slate-900 mb-2">Activation Request Received!</h2>
+                            <p className="text-sm text-slate-600 mb-6">{assistMessage}</p>
+                            <Link
+                                to="/"
+                                className="inline-flex items-center justify-center w-full rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 text-white font-semibold py-3 text-sm hover:opacity-95 transition"
+                            >
+                                Explore AcadWorld →
+                            </Link>
+                        </div>
+                    )}
+
                     {status === 'ready' && inst && (
                         <>
                             {/* School Preview Banner */}
@@ -221,7 +266,96 @@ export default function ClaimSchoolPage() {
                                 </div>
                             </div>
 
-                            {/* Claim Form */}
+                            {/* Mode Switcher: Instant Self-Claim vs Zero-Friction Assisted Setup */}
+                            <div className="px-6 pt-5 pb-0">
+                                <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-xl text-xs font-semibold">
+                                    <button
+                                        type="button"
+                                        onClick={() => { setMode('self'); setFormError(''); }}
+                                        className={`py-2 rounded-lg transition cursor-pointer ${
+                                            mode === 'self'
+                                                ? 'bg-white text-purple-700 shadow-sm'
+                                                : 'text-slate-600 hover:text-slate-900'
+                                        }`}
+                                    >
+                                        Activate Now (30s)
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => { setMode('assist'); setFormError(''); }}
+                                        className={`py-2 rounded-lg transition cursor-pointer ${
+                                            mode === 'assist'
+                                                ? 'bg-white text-purple-700 shadow-sm'
+                                                : 'text-slate-600 hover:text-slate-900'
+                                        }`}
+                                    >
+                                        Delegate / Assisted Setup
+                                    </button>
+                                </div>
+                            </div>
+
+                            {mode === 'assist' ? (
+                                <form onSubmit={handleAssistSubmit} className="p-6 sm:p-7 space-y-4">
+                                    <div className="rounded-xl bg-purple-50 border border-purple-200 px-3.5 py-3 text-xs text-purple-900 leading-relaxed">
+                                        <strong>No password needed right now.</strong> Click below and our team will activate <strong>{inst.name}</strong> for you — or share a colleague's details if someone else should manage the page.
+                                    </div>
+
+                                    <div>
+                                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                            Coordinator Name <span className="font-normal text-slate-400">(optional)</span>
+                                        </label>
+                                        <input
+                                            type="text"
+                                            value={coordName}
+                                            onChange={(e) => setCoordName(e.target.value)}
+                                            placeholder="e.g., Admissions / Communications Head"
+                                            className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500"
+                                        />
+                                    </div>
+
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                        <div>
+                                            <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                                Coordinator Email <span className="font-normal text-slate-400">(optional)</span>
+                                            </label>
+                                            <input
+                                                type="email"
+                                                value={coordEmail}
+                                                onChange={(e) => setCoordEmail(e.target.value)}
+                                                placeholder="Leave blank to use this email"
+                                                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                                Phone / WhatsApp <span className="font-normal text-slate-400">(optional)</span>
+                                            </label>
+                                            <input
+                                                type="text"
+                                                value={coordPhone}
+                                                onChange={(e) => setCoordPhone(e.target.value)}
+                                                placeholder="Optional quick callback number"
+                                                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500"
+                                            />
+                                        </div>
+                                    </div>
+
+                                    {formError && (
+                                        <div className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs text-red-700">
+                                            {formError}
+                                        </div>
+                                    )}
+
+                                    <button
+                                        type="submit"
+                                        disabled={assistSubmitting}
+                                        className="w-full rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 text-white font-semibold py-3.5 text-sm shadow-md hover:opacity-95 transition disabled:opacity-50 cursor-pointer"
+                                    >
+                                        {assistSubmitting ? 'Sending Request…' : 'Request Free Assisted Activation →'}
+                                    </button>
+                                </form>
+                            ) : (
+                            /* Claim Form */
                             <form onSubmit={handleSubmit} className="p-6 sm:p-7 space-y-4">
                                 <div className="flex items-center gap-2.5 rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 text-xs text-emerald-800">
                                     <ShieldCheckIcon className="w-5 h-5 text-emerald-600 flex-shrink-0" />
@@ -323,6 +457,7 @@ export default function ClaimSchoolPage() {
                                     Free forever for verified schools. Personal contact details of Principals and Heads of School are never displayed publicly.
                                 </p>
                             </form>
+                            )}
                         </>
                     )}
                 </div>

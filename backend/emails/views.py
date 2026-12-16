@@ -274,6 +274,71 @@ class SchoolClaimView(APIView):
         return response
 
 
+class SchoolClaimAssistView(APIView):
+    """
+    POST /api/emails/claim/<token>/assist/
+    Zero-friction alternative for busy principals who don't want to create a password
+    immediately: lets them request 1-click assisted activation or delegate to a coordinator.
+    """
+
+    permission_classes = [AllowAny]
+
+    def post(self, request, token: str):
+        try:
+            institution_id, email, slug = verify_claim_token(token)
+        except SignatureExpired:
+            return Response(
+                {'error': 'This claim link has expired. Reply to our email and we will send a fresh link.'},
+                status=status.HTTP_410_GONE,
+            )
+        except BadSignature:
+            return Response(
+                {'error': 'Invalid claim link.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        institution = Institution.objects.filter(id=institution_id).first()
+        if not institution and slug:
+            institution = Institution.objects.filter(slug=slug).first()
+        if not institution:
+            return Response({'error': 'School profile not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        coordinator_name = (request.data.get('coordinator_name') or '').strip()[:120]
+        coordinator_email = (request.data.get('coordinator_email') or '').strip().lower()[:254]
+        coordinator_phone = (request.data.get('coordinator_phone') or '').strip()[:30]
+        notes = (request.data.get('notes') or '').strip()[:400]
+
+        latest_log = OutreachSendLog.objects.filter(
+            institution=institution,
+            recipient_email__iexact=email,
+        ).order_by('-sent_at').first()
+
+        OutreachEvent.objects.create(
+            campaign=latest_log.campaign if latest_log else None,
+            send_log=latest_log,
+            institution=institution,
+            recipient_email=email,
+            event_type='ASSIST_REQUESTED',
+            metadata={
+                'coordinator_name': coordinator_name,
+                'coordinator_email': coordinator_email,
+                'coordinator_phone': coordinator_phone,
+                'notes': notes,
+            },
+        )
+
+        logger.info(
+            'Assisted claim requested | school="%s" email="%s" coordinator="%s"',
+            institution.name,
+            email,
+            coordinator_email or coordinator_name or 'self',
+        )
+        return Response({
+            'message': f'Received! The AcadWorld Team will activate {institution.brand_name or institution.name} and reach out shortly.',
+            'requested': True,
+        })
+
+
 @method_decorator(csrf_exempt, name='dispatch')
 class UnsubscribeView(APIView):
     """
@@ -692,6 +757,7 @@ class OutreachMetricsView(APIView):
                 'claim_rate_pct': _pct(claimed_count, total_sent, 2),
                 'click_to_claim_pct': _pct(claimed_count, clicked_count, 1),
                 'hot_dropoff_count': max(0, clicked_count - claimed_count),
+                'assist_requested': events_qs.filter(event_type='ASSIST_REQUESTED').count(),
                 'unsubscribed': unsubscribed_count,
                 'unsubscribe_rate_pct': _pct(unsubscribed_count, total_sent, 2),
                 'bounced': bounced_count,
@@ -699,6 +765,7 @@ class OutreachMetricsView(APIView):
             },
             'by_board': _group_breakdown('board'),
             'by_domain_type': _group_breakdown('email_domain_type'),
+            'by_variant': _group_breakdown('template_variant'),
             'by_provider': _group_breakdown('provider'),
             'hot_leads': hot_leads,
             'daily_trend': daily_trend,

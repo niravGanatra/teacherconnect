@@ -132,6 +132,11 @@ class OutreachSendLog(models.Model):
         ('free_webmail', 'Free Webmail (Gmail/Yahoo/etc.)'),
     ]
 
+    VARIANT_CHOICES = [
+        ('html', 'HTML Card'),
+        ('plain', 'Plain Text (Primary)'),
+    ]
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     campaign = models.ForeignKey(
         OutreachCampaign,
@@ -151,6 +156,12 @@ class OutreachSendLog(models.Model):
         max_length=20,
         choices=DOMAIN_TYPE_CHOICES,
         blank=True,
+        db_index=True,
+    )
+    template_variant = models.CharField(
+        max_length=20,
+        choices=VARIANT_CHOICES,
+        default='html',
         db_index=True,
     )
     provider = models.CharField(max_length=20, choices=PROVIDER_CHOICES, default='ses')
@@ -197,6 +208,7 @@ class OutreachEvent(models.Model):
         ('SENT', 'Email Sent'),
         ('DELIVERED', 'Email Delivered'),
         ('CLICKED_CLAIM', 'Claim Link Clicked'),
+        ('ASSIST_REQUESTED', 'Assisted Setup Requested'),
         ('CLAIMED', 'School Claimed'),
         ('UNSUBSCRIBED', 'Unsubscribed'),
         ('BOUNCED', 'Bounced'),
